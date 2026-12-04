@@ -65,14 +65,16 @@ The same analysis ideas applied to the two in vivo datasets of the TogetherThon;
 The data is not in this repository (it is the organisers' download), so the jury sees the results below, not a rerun.
 
 **Nottingham, one slice, 19 b-values up to 500 s/mm²** (`day4/invivo_fits.py`): mono-exponential, IVIM and Gamma-mixed fits in every voxel. IVIM is preferred (AIC) in 316 of 405 voxels
-(Gamma 77, mono 12). The ROI-mean residual is 53.8 for the mono-exponential, 15.3 for IVIM. **D\* is at its bound (200×10⁻³ mm²/s) in 63 % of the voxels**: the signal drops 15 % between
+(Gamma 77, mono 12). The ROI-mean residual is 53.8 for the mono-exponential, 15.3 for IVIM. **D\* is at its bound (200×10⁻³ mm²/s) in 63–64 % of the voxels**: the signal drops 15 % between
 b = 0 and b = 1, which no diffusion coefficient explains, the same behaviour as in the simulated flow above. D\* is therefore not identifiable with this protocol (b = 1, 3, 9 are the only low b-values).
 
 ![nottingham](figures/8_invivo_nottingham.png)
 
 **Hannover, ZEBRA at 0.55 T, 12 b-values up to 1000 × 3 directions × 3 echo times** (the third protocol column, 117 / 161 / 205, behaves as TE: the b = 0 signal falls exponentially with it; to be
-confirmed against the scanner protocol): T2\*–ADC and a two-compartment T2\*–IVIM model in the 9771 voxels of the experts' placenta mask. Median T2\* 139 ms; the two-compartment model is
-preferred by BIC in 86 % of the voxels of one slice (median f 0.40). The one-compartment ADC (≈ 4.4×10⁻³ mm²/s) is above free water, i.e. inflated by the perfusion component.
+confirmed against the scanner protocol): T2\*–ADC and a two-compartment T2\*–IVIM model in the 9771 voxels of the experts' placenta mask, by least squares (`day4/invivo_fits.py`).
+Medians over the mask (the maps below): T2\* 163 ms, one-compartment ADC 3.15×10⁻³ mm²/s, two-compartment f 0.44, D 1.7×10⁻³, D\* 21×10⁻³ mm²/s; the residual falls from 0.065 to 0.036 with the second compartment.
+The Day 3 notebook (`day3/process-055T`), which fits a Rician likelihood at an assumed SNR of 20, gives T2\* 139 ms and ADC 4.4×10⁻³ mm²/s: **the absolute values depend on the objective and on the noise model**,
+the conclusions (the second compartment is needed, ADC is inflated by perfusion) do not.
 
 ![hannover](figures/9_invivo_hannover_maps.png)
 
