@@ -14,7 +14,9 @@ simulation only; it falls back to the CPU). Outputs go to `$OUT` (default `~/pip
 
 ## 1. Sequence
 Spin-echo EPI (Pulseq), TE 70 ms, 128 × 64, FOV 240 × 120 mm, partial Fourier 0.75 (48 lines), no navigators, one slice, TR 2 s.
-Ten volumes in one file: b = 0, 10, 25, 50, 100, 200, 350, 500, 750, 1000 s/mm² with diffusion alternating between x (readout) and y (phase
+Fourteen volumes in one file: b = 0, 10, 25, 50, 100, 200, 350, 500, 750, 1000 s/mm² with the usual two-lobe waveform, plus **four flow-compensated
+volumes at b = 10, 25, 50, 100** (a bipolar pair on each side of the 180°, mirror-symmetric, so that the effective gradient is +,−,−,+ and its zeroth and
+first moments are zero to machine precision, checked on the exported waveforms in `diffusion_waveforms.npz`). Diffusion alternates between x (readout) and y (phase
 encoding). The low b-values are dense because the placenta signal falls very fast there (flow, IVIM); the high ones give the tissue diffusion.
 Every line carries a `LIN` label, so that the raw data counters are `repetition` = volume and `kspace_encode_step_1` = line.
 
@@ -22,7 +24,7 @@ Every line carries a `LIN` label, so that the raw data counters are `repetition`
 
 ## 2. Simulation (KomaMRI 0.15)
 The 2D placenta phantom of the organisers (`ivs.phantom`: intervillous space with the periodic maternal flow, plus `outer.phantom`),
-480 acquisitions (10 volumes × 48 lines). The peak signal falls with b.
+672 acquisitions (14 volumes × 48 lines). The peak signal falls with b.
 
 ![simulation](figures/2_simulation.png)
 
@@ -39,17 +41,28 @@ motion-free simulation) and joint non-local-means denoising over the volumes.
 ![post-processing](figures/4_postprocessing.png)
 
 ## 5. Analysis
-`adc.nii.gz` is the mono-exponential ADC on b ≥ 200 s/mm² (flow-insensitive), in mm²/s. The other maps are the IVIM f, D, D\*, the Gamma-mixed
-(k, θ) and the best model by BIC. Median over 2754 voxels: ADC 0.06×10⁻³ mm²/s, f 0.75, D\* 0.47 mm²/s;
-the signal falls by 52 % between b = 0 and b = 10, and D\* sits at its bound (1 mm²/s) in 48 % of the voxels: **in the
-flow-carrying intervillous space the decay is ballistic rather than diffusive, so D\* is not a diffusion coefficient** (see the notes on flow versus diffusion).
+`adc.nii.gz` is the mono-exponential ADC on b ≥ 200 s/mm² (flow-insensitive), in mm²/s. The classic models (IVIM f, D, D\*, Gamma-mixed, best model by BIC)
+use the ten non-compensated volumes. The flow-compensated volumes add a flow analysis (`flow_*.nii.gz`): the signal recovered by compensation at equal b,
+the loss that compensation does not remove, and a joint fit of a velocity-correlation model (OU velocity with a Gamma-distributed speed variance: τ, f, D, speed).
+Median over 2754 voxels: ADC 0.06×10⁻³ mm²/s, IVIM f 0.75, D\* 0.47 mm²/s with D\* at its bound (1 mm²/s) in 48 % of the voxels.
 
 ![analysis](figures/5_analysis.png)
+
+### Flow compensation, in the simulated placenta
+In the phantom the ROI-mean signal falls to 0.39 of its b = 0 value at b = 10 with the usual waveform, but to 0.54 with the flow-compensated one, and the two curves
+separate further with b (0.28 against 0.53 at b = 100): **compensating the first moment gives back the coherent part of the loss**, the part that no diffusion model
+can explain. The rest, a 46 % loss at b = 10 that does not grow with b, is dephasing by velocity changes (a flow with finite correlation time) and by the fastest spins.
+
+![flow](figures/7_flow_compensation.png)
+
+*Check against the phantom's true flow (from `ivs.phantom`): rms velocity 7–14 mm/s per component, velocity autocorrelation 0.44 at 20 ms, i.e. τ ≈ 20–25 ms.
+The joint fit gives τ ≈ 90 ms and rms speed ≈ 30 mm/s (fit RMSE 0.074 of S/S0): it has the right order of magnitude but overestimates both, because one correlation
+time cannot describe a flow whose speed and correlation time vary together (τ = ℓ/v). The maps are therefore a qualitative flow indicator, not a calibrated measurement.*
 
 ## Theory: flow versus diffusion
 IVIM's D\* is not a diffusion coefficient where blood flows. For a fixed gradient-waveform shape, `Λ = c(σ_v, τ)·b`, so **no set of b-values can separate
 the blood speed σ_v from its velocity correlation time τ** (the Fisher information is exactly singular). Adding flow-compensated waveforms at the same
-b-values makes both identifiable (Cramér–Rao relative sd of τ ≈ 0.35 for τ = 30–100 ms at SNR 30). Derivation, table and limits in
+b-values makes both identifiable (built into the sequence above) (Cramér–Rao relative sd of τ ≈ 0.35 for τ = 30–100 ms at SNR 30). Derivation, table and limits in
 [`theory/flow_vs_diffusion.md`](theory/flow_vs_diffusion.md); code in `theory/crlb_flow.py`.
 
 ![crlb](figures/6_flow_crlb.png)

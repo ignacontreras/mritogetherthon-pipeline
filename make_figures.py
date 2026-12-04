@@ -5,6 +5,7 @@ import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
 out, fig_dir = sys.argv[1:3]; os.makedirs(fig_dir, exist_ok=True)
 b = np.loadtxt(f'{out}/bvals').ravel(); nv = len(b)
 vec = np.loadtxt(f'{out}/bvecs')
+fc = np.loadtxt(f'{out}/flowcomp').astype(bool) if os.path.exists(f'{out}/flowcomp') else np.zeros(nv, bool)
 def save(name): plt.tight_layout(); plt.savefig(f'{fig_dir}/{name}.png', dpi=100); plt.close()
 
 # 1 sequence
@@ -14,7 +15,7 @@ per = kadc.shape[1] // nv
 fig, ax = plt.subplots(1, 3, figsize=(16, 4.2))
 ax[0].plot(ktraj[0], ktraj[1], 'b-', lw=.3); ax[0].plot(kadc[0, :per], kadc[1, :per], 'r.', ms=1.5)
 ax[0].set(xlim=(-1.1 * np.abs(kadc[0]).max(), 1.1 * np.abs(kadc[0]).max()), ylim=(-1.1 * np.abs(kadc[1]).max(), 1.1 * np.abs(kadc[1]).max()), xlabel='kx (1/m)', ylabel='ky (1/m)', title='k-space of one volume (ADC samples in red)')
-ax[1].bar(range(nv), b, color=['C0' if v[0] else 'C1' if v[1] else 'gray' for v in vec.T]); ax[1].set(xlabel='volume', ylabel='b (s/mm²)', title='b-values (blue: x, orange: y, grey: b = 0)')
+ax[1].bar(range(nv), b, color=['C0' if v[0] else 'C1' if v[1] else 'gray' for v in vec.T], hatch=None); [ax[1].bar(i, b[i], color='none', edgecolor='k', hatch='//') for i in np.where(fc)[0]]; ax[1].set(xlabel='volume', ylabel='b (s/mm²)', title='b-values (blue x, orange y, grey b = 0; hatched = flow-compensated)')
 wf = seq.waveforms_and_times()[0]
 t0, t1 = tadc[-per] - 0.075, tadc[-1] + 0.002                       # the last volume: from the excitation to the end of the echo train
 for c, n in zip(wf[:3], 'xyz'):
@@ -53,6 +54,21 @@ for a, (n, lab, vmax, scale) in zip(ax.ravel()[:5], (('adc', 'ADC, b ≥ 200 (10
     if n == 'ivim_Dstar': x = np.log10(x)
     im = a.imshow(np.ma.masked_invalid(x).T, cmap='viridis', vmin=None if vmax is None else 0, vmax=vmax); a.set_title(lab); a.axis('off'); plt.colorbar(im, ax=a, fraction=.046)
 d_ = pp_; mean = np.array([d_[..., i][ok].mean() for i in range(nv)])
-ax[1, 2].semilogy(b, mean / mean[0], 'ko-'); ax[1, 2].set(xlabel='b (s/mm²)', ylabel='mean ROI signal / b = 0', title='the decay: a fast flow part, then a slow tissue part')
+nc_ = ~fc
+ax[1, 2].semilogy(b[nc_], mean[nc_] / mean[0], 'ko-', label='non-compensated')
+if fc.any(): ax[1, 2].semilogy(b[fc], mean[fc] / mean[0], 's--', color='C2', label='flow-compensated')
+ax[1, 2].legend()
+(lambda *a: None)(0)
+ax[1, 2].semilogy([], []); ax[1, 2].set(xlabel='b (s/mm²)', ylabel='mean ROI signal / b = 0', title='the decay: a fast flow part, then a slow tissue part')
 save('5_analysis')
+
+if fc.any():
+    fig, ax = plt.subplots(1, 4, figsize=(17, 3.8))
+    for a, (n, lab, vmax) in zip(ax[:3], (('flow_coherent_fraction', 'recovered by compensation', 0.3), ('flow_incoherent_loss', 'lost even if compensated', 1.0), ('flow_tau', 'fitted corr. time τ (s)', 0.4))):
+        x = nib.load(f'{out}/{n}.nii.gz').get_fdata()[:, :, 0]; im = a.imshow(np.ma.masked_invalid(x).T, cmap='viridis', vmin=0, vmax=vmax); a.set_title(lab, fontsize=9); a.axis('off'); plt.colorbar(im, ax=a, fraction=.046)
+    for bb in np.unique(b[fc]):
+        j = np.where((b == bb) & ~fc)[0][0]; i = np.where((b == bb) & fc)[0][0]
+        ax[3].plot([bb, bb], [mean[j] / mean[0], mean[i] / mean[0]], 'k-', lw=1)
+    ax[3].plot(b[~fc][1:], mean[~fc][1:] / mean[0], 'ko', label='non-compensated'); ax[3].plot(b[fc], mean[fc] / mean[0], 's', color='C2', label='flow-compensated'); ax[3].set(xscale='log', xlabel='b (s/mm²)', ylabel='mean ROI signal / b = 0', title='equal b: compensation keeps signal'); ax[3].legend()
+    save('7_flow_compensation')
 with open(f'{out}/metrics.json') as fh: met = json.load(fh); print(json.dumps(met, indent=1))

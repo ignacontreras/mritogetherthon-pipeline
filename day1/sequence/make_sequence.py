@@ -863,21 +863,59 @@ def main(
 
 
 
-    def diff_for(b_vol, dir_vol):
-        """diffusion gradient events for one volume (same timing for all volumes, amplitude set by b)."""
+    eff_waveforms = []        # effective gradient (180° inversion included) along the diffusion direction, one per volume, on the raster
+
+    def trap_wave(amp, rise, flat):
+        n1 = int(round(rise / rast)); nf = int(round(flat / rast))
+        return amp * np.concatenate([np.arange(1, n1 + 1) / n1, np.ones(nf), np.arange(n1 - 1, -1, -1) / n1])
+
+    def diff_for(b_vol, dir_vol, kind='pgse'):
+        """diffusion gradient events (before the 180°, after it) and the effective waveform, for one volume.
+        kind = 'pgse'  : one lobe on each side of the 180°  (effective +G, -G)                      -> sensitive to flow
+        kind = 'fc'    : a bipolar pair (+G, -G) on each side, mirror-symmetric around the 180°       -> effective (+,-,-,+):
+                         zeroth AND first moment of the effective gradient are zero, so ballistic (coherent) flow
+                         does not dephase the signal; the b-value is the same function of G as for the other waveform shape."""
         if b_vol <= 0:
-            return []
+            eff_waveforms.append(np.zeros(1)); return [], [], 1
         d_ = np.asarray({'x': (1, 0, 0), 'y': (0, 1, 0), 'z': (0, 0, 1)}.get(dir_vol, dir_vol), dtype=float)
         d_ = d_ / np.linalg.norm(d_)
         gmax = system.max_grad / np.max(np.abs(d_))
         rise = np.ceil(gmax / system.max_slew / rast) * rast
-        flat = dDiff - 2 * rise
-        bmax = bValue(gmax, rise, flat, bigDelta)
+        gap_mid = 2 * dCr + dRef + (delayTE1 if kind == 'pgse' else 0)         # time between the end of the pre block and the start of the post block
+        nD = int(round(dDiff / rast)); ng = int(round(gap_mid / rast))
+        if kind == 'pgse':
+            flat = dDiff - 2 * rise
+            lobe = lambda amp: trap_wave(amp, rise, flat)
+            eff = lambda amp: np.concatenate([lobe(amp), np.zeros(ng), -lobe(amp)])
+            bfun = lambda g: (2 * np.pi) ** 2 * np.sum(np.cumsum(eff(g)) ** 2) * rast ** 3 * 1e-6
+        else:
+            L = np.floor(dDiff / (2 * rast)) * rast                                  # one lobe of the bipolar pair
+            flat = L - 2 * rise
+            if flat < 0: raise ValueError('flow-compensated lobes do not fit in the diffusion window')
+            pad = dDiff - 2 * L                                                      # raster remainder, put next to the 180° side
+            def eff(amp):
+                bip = np.concatenate([np.zeros(int(round(pad / rast))), trap_wave(amp, rise, flat), -trap_wave(amp, rise, flat)])   # pre block (pad first: adjacent to the 180)
+                post = np.concatenate([trap_wave(amp, rise, flat), -trap_wave(amp, rise, flat), np.zeros(int(round(pad / rast)))])
+                return np.concatenate([bip, np.zeros(ng), -post])
+            bfun = lambda g: (2 * np.pi) ** 2 * np.sum(np.cumsum(eff(g)) ** 2) * rast ** 3 * 1e-6
+        # b = (2 pi)^2 ∫ M^2 dt with M the running integral of the effective gradient (Hz/m * s); the amplitude is found from b ~ G^2
+        bmax = bfun(gmax)
         if bmax < b_vol:
-            raise ValueError(f'b = {b_vol} not reachable for direction {d_} at TE = {te*1e3:.1f} ms (max {bmax:.0f})')
+            raise ValueError(f'b = {b_vol} not reachable with the {kind} waveform in direction {d_} at TE = {te*1e3:.1f} ms (max {bmax:.0f})')
         g = gmax * np.sqrt(b_vol / bmax)
-        return [pp.make_trapezoid(channel=ch, amplitude=g * n, rise_time=rise, flat_time=flat, system=system)
-                for ch, n in zip('xyz', d_) if abs(n) > 1e-6]
+        eff_waveforms.append(eff(g).astype(np.float32))
+        chans = [(ch, n) for ch, n in zip('xyz', d_) if abs(n) > 1e-6]
+        if kind == 'pgse':
+            ev = [pp.make_trapezoid(channel=ch, amplitude=g * n, rise_time=rise, flat_time=dDiff - 2 * rise, system=system) for ch, n in chans]
+            return ev, ev, 1
+        pre, post = [], []
+        for ch, n in chans:
+            def bip(delay):
+                g1 = pp.make_trapezoid(channel=ch, amplitude=g * n, rise_time=rise, flat_time=flat, delay=delay, system=system)
+                g2 = pp.make_trapezoid(channel=ch, amplitude=-g * n, rise_time=rise, flat_time=flat, delay=delay + L, system=system)
+                return pp.add_gradients([g1, g2], system=system)
+            pre.append(bip(pad)); post.append(bip(0))
+        return pre + [pp.make_delay(dDiff)], post + [pp.make_delay(dDiff)], 2
 
     # ======================================================================================
     # STEP 10: fill delays (TE and TR)
@@ -948,7 +986,8 @@ def main(
     #   milestone 1 (no navigators, no diffusion): leave out navPre ... navRew and diff 1/2
     for iRep in range(n_reps):
         if volumes is not None:
-            diffGrads = diff_for(*volumes[iRep])
+            diffGrads, diffPost, fcMode = diff_for(*volumes[iRep])
+            diffPost_ = diffPost
         for iSlice in sliceOrder:
             # --- slice position: frequency offset + phase correction ---
             rfexc.freq_offset = gz_ex.amplitude * slicePos[iSlice]
@@ -980,10 +1019,15 @@ def main(
                 seq.add_block(navRew)
 
             # --- 1st diffusion gradient ---
-            if diffGrads:
+            if volumes is not None and fcMode == 2:
+                if delayTE1 > 0:
+                    seq.add_block(pp.make_delay(delayTE1))
                 seq.add_block(*diffGrads)
-            if delayTE1 > 0:
-                seq.add_block(pp.make_delay(delayTE1))
+            else:
+                if diffGrads:
+                    seq.add_block(*diffGrads)
+                if delayTE1 > 0:
+                    seq.add_block(pp.make_delay(delayTE1))
 
             # --- refocusing with crushers ---
             seq.add_block(cr)
@@ -992,7 +1036,7 @@ def main(
 
             # --- 2nd diffusion gradient (same sign: the 180° inverts the phase) ---
             if diffGrads:
-                seq.add_block(*diffGrads)
+                seq.add_block(*(diffPost_ if volumes is not None else diffGrads))
             if delayTE2 > 0:
                 seq.add_block(pp.make_delay(delayTE2))
 
@@ -1088,6 +1132,9 @@ def main(
     if volumes is not None:
         seq.set_definition(key='BValues', value=[float(v[0]) for v in volumes])
         seq.set_definition(key='NVolumes', value=len(volumes))
+        seq.set_definition(key='FlowCompensated', value=[1.0 if (len(v) > 2 and v[2] == 'fc') else 0.0 for v in volumes])
+        np.savez(str(Path(seq_filename).parent / 'diffusion_waveforms.npz'), dt=rast, bvals=[v[0] for v in volumes],
+                 flowcomp=[1 if (len(v) > 2 and v[2] == 'fc') else 0 for v in volumes], **{f'g{i}': w for i, w in enumerate(eff_waveforms)})
     seq.set_definition(key='DiffusionDirection', value=list(diffDir))   # x = RO, y = PE, z = slice
 
     if write_seq:
@@ -1106,7 +1153,12 @@ if __name__ == '__main__':
     # directions alternate between x (readout) and y (phase encoding): the phantom is in plane, z is the slice axis.
     bvals = [0, 10, 25, 50, 100, 200, 350, 500, 750, 1000]
     dirs = [(0, 0, 0)] + [(1, 0, 0) if i % 2 == 0 else (0, 1, 0) for i in range(len(bvals) - 1)]
-    vols = [(b, d if b > 0 else 'x') for b, d in zip(bvals, dirs)]
+    vols = [(b, d if b > 0 else 'x', 'pgse') for b, d in zip(bvals, dirs)]
+    # flow-compensated copies of the low b-values (the flow-sensitive range), alternating x / y as above
+    fc_b = [10, 25, 50, 100]
+    fc_dirs = [(1, 0, 0) if i % 2 == 0 else (0, 1, 0) for i in range(len(fc_b))]
+    vols += [(b, d, 'fc') for b, d in zip(fc_b, fc_dirs)]
+    bvals = bvals + fc_b; dirs = dirs + fc_dirs
     import sys as _s
     plot = '--plot' in _s.argv
     main(plot=plot, test_report=True, write_seq=True, seq_filename=str(HERE / 'sequence.seq'),
@@ -1114,4 +1166,5 @@ if __name__ == '__main__':
     (HERE / 'bvals').write_text(' '.join(str(b) for b in bvals) + '\n')
     vec = np.array([np.array(d, float) for d in dirs]).T
     (HERE / 'bvecs').write_text('\n'.join(' '.join(f'{v:g}' for v in row) for row in vec) + '\n')
+    (HERE / 'flowcomp').write_text(' '.join('1' if v[2] == 'fc' else '0' for v in vols) + '\n')
     print('bvals:', bvals)

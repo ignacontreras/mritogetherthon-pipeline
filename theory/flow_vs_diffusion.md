@@ -36,5 +36,5 @@ For τ ≲ 3 ms (truly diffusive blood) nothing identifies τ: but then D\* = σ
 the phantom's best model was a Gamma mixture of speeds); T2 loss for longer Δ or compensated waveforms (not counted); the gradient limit is 40 mT/m
 (our sequence); not yet validated on simulated phantom data.
 
-**What to do with it.** The sequence stage should add flow-compensated (first-moment-nulled) diffusion waveforms at the same b-values, as in protocol B.
+**What was done with it.** The sequence stage now contains flow-compensated waveforms (bipolar pair on each side of the 180°, first moment zero) at b = 10, 25, 50, 100. In the simulated placenta they recover the signal that the usual waveform loses to coherent flow (README, section 5). The joint fit of the correlation model overestimates τ (90 against ≈ 20–25 ms in the phantom) and the speed: a single τ per voxel is too crude when τ = ℓ/v varies with speed.
 `theory/crlb_flow.py` reproduces the table; `figures/6_flow_crlb.png` shows the bound against τ.

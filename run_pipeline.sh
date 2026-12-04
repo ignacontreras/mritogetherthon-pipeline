@@ -31,7 +31,7 @@ echo "phantoms: $PHANTOMS | julia env: $JULIA_ENV | python: $PY | out: $OUT"
 t() { /usr/bin/env date +%s; }
 S=$(t)
 echo "== 1/5 sequence";        "$PY" "$HERE/day1/sequence/make_sequence.py" > "$OUT/sequence.log"
-cp "$HERE/day1/sequence/sequence.seq" "$HERE/day1/sequence/bvals" "$HERE/day1/sequence/bvecs" "$OUT/"
+cp "$HERE/day1/sequence/"{sequence.seq,bvals,bvecs,flowcomp,diffusion_waveforms.npz} "$OUT/"
 echo "== 2/5 simulation (KomaMRI)"; julia --project="$JULIA_ENV" -t auto "$HERE/day2/simulation/simulate.jl" "$OUT/sequence.seq" "$PHANTOMS" "$OUT/raw.mrd" > "$OUT/simulation.log" 2>&1
 echo "== 3/5 reconstruction";  "$PY" "$HERE/day2/reconstruction/recon_numpy.py" "$OUT/raw.mrd" "$OUT/sequence.seq" "$OUT/bvals" "$OUT/dwi_recon.nii.gz" > "$OUT/recon.log"
 echo "== 4/5 post-processing"; "$PY" "$HERE/day3/postprocess.py" "$OUT/dwi_recon.nii.gz" "$OUT/dwi.nii.gz" > "$OUT/postprocess.log"
