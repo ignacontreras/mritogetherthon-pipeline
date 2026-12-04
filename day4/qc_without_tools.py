@@ -12,12 +12,13 @@ from scipy import ndimage
 import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-sys.path.insert(0, "/home/igna/mritogetherthon/team/day4/qc-segmentation")
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "qc-segmentation"))
 from qc_helpers import load_scan, damage, score, reveal, shells, direction_average, voxel_size, dice, surface_distances
 
-ROOT = os.path.expanduser("~/data/zebra-placenta")
-OUT = os.path.join(ROOT, "day4_output"); os.makedirs(OUT, exist_ok=True)
-FIG = os.path.dirname(os.path.abspath(__file__)) + "/day4"; os.makedirs(FIG, exist_ok=True)
+ROOT = os.environ.get("ZEBRA_ROOT") or next((os.path.expanduser(p) for p in ("~/data/zebra-placenta", "~/inVivo/Hannover/scan") if os.path.isdir(os.path.expanduser(p))), "")
+OUT = os.environ.get("INVIVO_OUT", os.path.join(os.path.expanduser("~"), "pipeline_out", "invivo")); os.makedirs(OUT, exist_ok=True)
+FIG = os.environ.get("FIGDIR", os.path.join(HERE, "..", "figures")); os.makedirs(FIG, exist_ok=True)
 log = {}
 
 data, grad, reference, affine = load_scan(ROOT)
@@ -84,7 +85,7 @@ for a, (k, x) in zip(ax, checks.items()):
     a.plot(x, ".", ms=4); a.set_title(k); a.set_xlabel("volume")
     if "hole area" in k: a.set_yscale("symlog")
     for f_ in __import__("qc_helpers")._STATE["faults"]: a.plot(f_["volume"], x[f_["volume"]], "ro", mfc="none", ms=9)
-plt.suptitle("red circles: the planted faults (shown after the fact)"); plt.tight_layout(); plt.savefig(f"{FIG}/volume_qc.png", dpi=110); plt.close()
+plt.suptitle("red circles: the planted faults (shown after the fact)"); plt.tight_layout(); plt.savefig(f"{FIG}/10_invivo_volume_qc.png", dpi=110); plt.close()
 # b = 120 anomaly
 sel120 = np.where(grad[:, 3] == 120)[0]
 print("b = 120 volumes: median ratio to the b-neighbour prediction (body):", np.round([np.median((smv(v)/np.maximum(predict(v), 1e-3))[body & (predict(v) > 4*bgmed)]) for v in sel120], 2))
@@ -190,7 +191,7 @@ for c, z in enumerate(zs):
     ax[1, c].imshow(np.rot90(f["md"][:, :, z]), cmap="jet", vmin=0, vmax=.006); ax[1, c].set_title("MD (mm²/s)")
     ax[2, c].imshow(np.rot90(msk_q[:, :, z]), cmap="jet", vmin=0, vmax=3); ax[2, c].set_title("MSK")
     for r in range(3): ax[r, c].axis("off")
-plt.tight_layout(); plt.savefig(f"{FIG}/segmentation.png", dpi=100); plt.close()
+plt.tight_layout(); plt.savefig(f"{FIG}/11_invivo_segmentation.png", dpi=100); plt.close()
 
 # ------------------------------------------------------------------ 4. outputs
 vol_ml = res["tuned (MD, MSK allowed)"]["volume_ml"]
@@ -201,5 +202,5 @@ metrics = {"n_volumes": n_vol, "flagged_volumes": ",".join(str(v) for v in flagg
            "n_components": int(ncomp)}
 nib.save(nib.Nifti1Image(my_mask.astype(np.uint8), affine), os.path.join(OUT, "placenta_mask.nii.gz"))
 json.dump(metrics, open(os.path.join(OUT, "metrics.json"), "w"), indent=2)
-json.dump(log | {"metrics": metrics}, open(f"{FIG}/day4_results.json", "w"), indent=1, default=float)
+json.dump(log | {"metrics": metrics}, open(f"{OUT}/day4_results.json", "w"), indent=1, default=float)
 print(json.dumps(metrics, indent=2))

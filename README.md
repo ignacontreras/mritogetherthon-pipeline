@@ -10,7 +10,8 @@ simulation only; it falls back to the CPU). Outputs go to `$OUT` (default `~/pip
 | simulation | yes | `day2/simulation/simulate.jl` (KomaMRI, headless) |
 | reconstruction | yes | `day2/reconstruction/recon_numpy.py` (no BART: exact-trajectory least squares) |
 | post-processing | yes | `day3/postprocess.py` |
-| analysis | yes | `day4/analyze.py` (mono / IVIM / Gamma-mixed, BIC) |
+| analysis | yes | `day4/analyze.py` (mono / IVIM / Gamma-mixed, BIC, flow analysis) |
+| in vivo (optional) | yes | `day4/invivo_fits.py`, `day4/qc_without_tools.py` |
 
 ## 1. Sequence
 Spin-echo EPI (Pulseq), TE 70 ms, 128 × 64, FOV 240 × 120 mm, partial Fourier 0.75 (48 lines), no navigators, one slice, TR 2 s.
@@ -58,6 +59,31 @@ can explain. The rest, a 46 % loss at b = 10 that does not grow with b, is depha
 *Check against the phantom's true flow (from `ivs.phantom`): rms velocity 7–14 mm/s per component, velocity autocorrelation 0.44 at 20 ms, i.e. τ ≈ 20–25 ms.
 The joint fit gives τ ≈ 90 ms and rms speed ≈ 30 mm/s (fit RMSE 0.074 of S/S0): it has the right order of magnitude but overestimates both, because one correlation
 time cannot describe a flow whose speed and correlation time vary together (τ = ℓ/v). The maps are therefore a qualitative flow indicator, not a calibrated measurement.*
+
+## 6. In vivo placenta data (optional last step of `run_pipeline.sh`)
+The same analysis ideas applied to the two in vivo datasets of the TogetherThon; the step runs when the data is present (`~/data/...` or `~/inVivo/...`) and is skipped otherwise.
+The data is not in this repository (it is the organisers' download), so the jury sees the results below, not a rerun.
+
+**Nottingham, one slice, 19 b-values up to 500 s/mm²** (`day4/invivo_fits.py`): mono-exponential, IVIM and Gamma-mixed fits in every voxel. IVIM is preferred (AIC) in 316 of 405 voxels
+(Gamma 77, mono 12). The ROI-mean residual is 53.8 for the mono-exponential, 15.3 for IVIM. **D\* is at its bound (200×10⁻³ mm²/s) in 63 % of the voxels**: the signal drops 15 % between
+b = 0 and b = 1, which no diffusion coefficient explains, the same behaviour as in the simulated flow above. D\* is therefore not identifiable with this protocol (b = 1, 3, 9 are the only low b-values).
+
+![nottingham](figures/8_invivo_nottingham.png)
+
+**Hannover, ZEBRA at 0.55 T, 12 b-values up to 1000 × 3 directions × 3 echo times** (the third protocol column, 117 / 161 / 205, behaves as TE: the b = 0 signal falls exponentially with it; to be
+confirmed against the scanner protocol): T2\*–ADC and a two-compartment T2\*–IVIM model in the 9771 voxels of the experts' placenta mask. Median T2\* 139 ms; the two-compartment model is
+preferred by BIC in 86 % of the voxels of one slice (median f 0.40). The one-compartment ADC (≈ 4.4×10⁻³ mm²/s) is above free water, i.e. inflated by the perfusion component.
+
+![hannover](figures/9_invivo_hannover_maps.png)
+
+**Volume QC and segmentation of the Hannover scan** (`day4/qc_without_tools.py`; DTIPlayground, MRIQC and QSIRecon are not used): four faults were planted in a copy of the scan; checks that use only
+the redundancy inside the scan (background noise, odd/even-slice motion, dropout against the b-neighbours of the same direction) found 3 of 4 with no false alarm (the b = 500 dropout lies under the
+noise). The b = 120 shells are 10–20 % darker than their b-neighbours in two directions, a real anomaly of the scan. Segmentation from s0, the T2 ratio and MD/MSK maps: Dice 0.65 with the plain recipe
+and 0.73 when its thresholds are tuned **against the experts' mask** (so optimistic); the mask is 44 % too large (901 against 625 ml) and the volume QC changes the Dice by less than 0.01. The segmentation is
+not good enough to replace the experts' mask.
+
+![qc](figures/10_invivo_volume_qc.png)
+![segmentation](figures/11_invivo_segmentation.png)
 
 ## Theory: flow versus diffusion
 IVIM's D\* is not a diffusion coefficient where blood flows. For a fixed gradient-waveform shape, `Λ = c(σ_v, τ)·b`, so **no set of b-values can separate

@@ -38,4 +38,16 @@ echo "== 4/5 post-processing"; "$PY" "$HERE/day3/postprocess.py" "$OUT/dwi_recon
 echo "== 5/5 analysis";        "$PY" "$HERE/day4/analyze.py" "$OUT/dwi.nii.gz" "$OUT/bvals" "$OUT" > "$OUT/analysis.log"
 cp "$OUT/ivim_f.nii.gz" "$OUT/ivim_f.nii.gz" 2>/dev/null || true
 echo "== figures";             "$PY" "$HERE/make_figures.py" "$OUT" "$HERE/figures" > "$OUT/figures.log"
+
+# --- 6/6 (optional) in vivo placenta data: Nottingham IVIM slice, Hannover ZEBRA 0.55 T (fits, volume QC, segmentation) ---
+# Looks for ~/data/{placenta-dwi,zebra-placenta} or ~/inVivo/{Nottingham,Hannover}; skipped when the data is not there.
+if compgen -G "$HOME/data/placenta-dwi/placenta_DWI.nii*" >/dev/null || compgen -G "$HOME/inVivo/Nottingham/placenta_DWI.nii*" >/dev/null; then
+  echo "== 6/6 in vivo data"; mkdir -p "$OUT/invivo"
+  "$PY" "$HERE/day4/invivo_fits.py" "$OUT/invivo/invivo_results.npz" > "$OUT/invivo/fits.log" 2>&1
+  "$PY" "$HERE/day4/make_invivo_figures.py" "$OUT/invivo/invivo_results.npz" "$HERE/figures" >> "$OUT/invivo/fits.log" 2>&1
+  ZEB="$OUT/invivo/zebra_unpacked/scan"; [ -d "$ZEB" ] || ZEB="$(ls -d "$HOME"/data/zebra-placenta/scan 2>/dev/null | head -1)"
+  ZEBRA_ROOT="$ZEB" INVIVO_OUT="$OUT/invivo" FIGDIR="$HERE/figures" "$PY" "$HERE/day4/qc_without_tools.py" > "$OUT/invivo/qc_segmentation.log" 2>&1
+else
+  echo "== 6/6 in vivo data not found: skipped"
+fi
 echo "done in $(( $(t) - S )) s; outputs: $OUT/{sequence.seq,bvals,bvecs,raw.mrd,dwi.nii.gz,adc.nii.gz,metrics.json}"
