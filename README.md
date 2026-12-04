@@ -1,3 +1,66 @@
+# Team 10: placenta diffusion MRI pipeline
+
+`./run_pipeline.sh` runs everything, without anyone stepping in, in about a minute on one RTX 5090 workstation (the GPU is used by the
+simulation only; it falls back to the CPU). Outputs go to `$OUT` (default `~/pipeline_out`): `sequence.seq`, `bvals`, `bvecs`, `raw.mrd`,
+`dwi.nii.gz`, `adc.nii.gz`, `metrics.json` and the further maps. Screenshots of every step are in `figures/`.
+
+| Stage | Developed by us | Code |
+|---|---|---|
+| sequence | yes | `day1/sequence/make_sequence.py` (the workshop's SE-EPI, extended to 10 b-values in one file) |
+| simulation | yes | `day2/simulation/simulate.jl` (KomaMRI, headless) |
+| reconstruction | yes | `day2/reconstruction/recon_numpy.py` (no BART: exact-trajectory least squares) |
+| post-processing | yes | `day3/postprocess.py` |
+| analysis | yes | `day4/analyze.py` (mono / IVIM / Gamma-mixed, BIC) |
+
+## 1. Sequence
+Spin-echo EPI (Pulseq), TE 70 ms, 128 × 64, FOV 240 × 120 mm, partial Fourier 0.75 (48 lines), no navigators, one slice, TR 2 s.
+Ten volumes in one file: b = 0, 10, 25, 50, 100, 200, 350, 500, 750, 1000 s/mm² with diffusion alternating between x (readout) and y (phase
+encoding). The low b-values are dense because the placenta signal falls very fast there (flow, IVIM); the high ones give the tissue diffusion.
+Every line carries a `LIN` label, so that the raw data counters are `repetition` = volume and `kspace_encode_step_1` = line.
+
+![sequence](figures/1_sequence.png)
+
+## 2. Simulation (KomaMRI 0.15)
+The 2D placenta phantom of the organisers (`ivs.phantom`: intervillous space with the periodic maternal flow, plus `outer.phantom`),
+480 acquisitions (10 volumes × 48 lines). The peak signal falls with b.
+
+![simulation](figures/2_simulation.png)
+
+## 3. Reconstruction
+BART is not installed in our environment, so each volume is reconstructed by regularised least squares (LSQR) against the exact k-space
+trajectory of the sequence, which handles the ramp sampling, the bipolar readout and the partial Fourier (minimum-norm = zero filling).
+
+![reconstruction](figures/3_reconstruction.png)
+
+## 4. Post-processing
+Translation-only motion correction (registered on edge maps, a shift is accepted only if it improves the correlation; none was needed for this
+motion-free simulation) and joint non-local-means denoising over the volumes.
+
+![post-processing](figures/4_postprocessing.png)
+
+## 5. Analysis
+`adc.nii.gz` is the mono-exponential ADC on b ≥ 200 s/mm² (flow-insensitive), in mm²/s. The other maps are the IVIM f, D, D\*, the Gamma-mixed
+(k, θ) and the best model by BIC. Median over 2754 voxels: ADC 0.06×10⁻³ mm²/s, f 0.75, D\* 0.47 mm²/s;
+the signal falls by 52 % between b = 0 and b = 10, and D\* sits at its bound (1 mm²/s) in 48 % of the voxels: **in the
+flow-carrying intervillous space the decay is ballistic rather than diffusive, so D\* is not a diffusion coefficient** (see the notes on flow versus diffusion).
+
+![analysis](figures/5_analysis.png)
+
+## Theory: flow versus diffusion
+IVIM's D\* is not a diffusion coefficient where blood flows. For a fixed gradient-waveform shape, `Λ = c(σ_v, τ)·b`, so **no set of b-values can separate
+the blood speed σ_v from its velocity correlation time τ** (the Fisher information is exactly singular). Adding flow-compensated waveforms at the same
+b-values makes both identifiable (Cramér–Rao relative sd of τ ≈ 0.35 for τ = 30–100 ms at SNR 30). Derivation, table and limits in
+[`theory/flow_vs_diffusion.md`](theory/flow_vs_diffusion.md); code in `theory/crlb_flow.py`.
+
+![crlb](figures/6_flow_crlb.png)
+
+## Limits
+- The simulation has flow but no breathing or fetal motion, so the motion correction has nothing to correct.
+- No navigators and no even/odd phase correction: the Koma readout has no gradient delay.
+- The reconstruction replaces BART for speed of integration, not for quality; the image contains the phantom's spin granularity.
+
+---
+
 # MRI TogetherThon 2026: the pipeline
 
 The open-source, end-to-end pipeline for placenta diffusion MRI that the
