@@ -18,6 +18,10 @@ placenta = ivs + outer
 placenta.y .-= (maximum(placenta.y) + minimum(placenta.y)) / 2      # centre in y, like the Day 2 notebook
 placenta.name = "placenta"
 
+# KomaMRICore 0.14 (the workshop image) fails on the chunks of a multithreaded run that hold only static spins (NoMotion):
+# a zero-amplitude translation of the whole phantom gives every chunk a motion. It does not change the physics.
+placenta.motion = MotionList(placenta.motion, translate(0.0, 0.0, 0.0, TimeCurve(t=[0.0, 1.0], t_unit=[0.0, 1.0], periodic=true)))
+
 seq = read_seq(seq_path)
 @info "sequence" duration=dur(seq) blocks=length(seq) NVolumes=get(seq.DEF, "NVolumes", missing)
 sys = Scanner()
